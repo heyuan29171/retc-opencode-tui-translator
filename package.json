@@ -1,0 +1,42 @@
+{
+  "name": "retc-opencode-tui-translator",
+  "version": "0.1.0",
+  "description": "Byproduct of retc: OpenCode terminal TUI plugin that streams a Simplified Chinese translation of the model's English reasoning in the sidebar. Not fully verified. Main project: https://github.com/heyuan29171/retc-opencode-reasoning-translator",
+  "type": "module",
+  "license": "MIT",
+  "author": "heyuan29171",
+  "homepage": "https://github.com/heyuan29171/retc-opencode-tui-translator",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/heyuan29171/retc-opencode-tui-translator.git"
+  },
+  "bugs": {
+    "url": "https://github.com/heyuan29171/retc-opencode-tui-translator/issues"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "opencode-tui",
+    "reasoning",
+    "thinking",
+    "translation",
+    "chinese",
+    "retc"
+  ],
+  "exports": {
+    "./tui": "./src/tui.tsx"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@opencode-ai/plugin": ">=1.19.0"
+  },
+  "peerDependenciesMeta": {
+    "@opencode-ai/plugin": {
+      "optional": true
+    }
+  }
+}
