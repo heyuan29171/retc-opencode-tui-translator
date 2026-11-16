@@ -22,14 +22,15 @@
 ## 安装
 
 ```powershell
-git clone https://github.com/heyuan29171/retc-opencode-tui-translator.git D:\code\program\retc-opencode-tui-translator
+git clone https://github.com/heyuan29171/retc-opencode-tui-translator.git
+cd retc-opencode-tui-translator
 ```
 
 在 `~/.config/opencode/tui.json`：
 
 ```json
 {
-  "plugin": ["D:/code/program/retc-opencode-tui-translator/src/tui.tsx"]
+  "plugin": ["<absolute-path-to-retc-tui>/src/tui.tsx"]
 }
 ```
 
