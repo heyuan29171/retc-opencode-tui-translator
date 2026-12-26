@@ -36,6 +36,10 @@ var sharedModule = moduleFor("shared.ts")
 const ref = { providerID: "mock", modelID: "mock", apiUrl: "https://example.invalid" }
 
 test("narrow and wide previews preserve Unicode and ignore previous user turns", () => {
+  const pkg=JSON.parse(fs.readFileSync(path.join(__dirname, "../package.json"), "utf8"))
+  assert.equal(pkg.exports["./tui"], "./src/tui-v2.tsx")
+  assert.equal(pkg.exports["./tui-v1"], "./src/tui.tsx")
+  assert.equal(sharedModule.displayText("one\u001b\u0000\ntwo"), "one  \ntwo")
   const { compact, latest } = sharedModule
   for (const [cols, count] of [[64,120],[100,360],[160,800]]) {
     assert.equal(Array.from(compact("🌐".repeat(1000), cols)).length, count + 2)
@@ -92,7 +96,7 @@ test("v2 choose, decline, confirm once, isolate cache, cancel, unmount", async (
     options:{}, storage:{store:()=>[settings, async mutate=>mutate(settings)]},
     data:{location:{model:{list:()=>[{providerID:"local",id:"test",enabled:true,name:"demo"}]}},
       session:{message:{list:()=>[{type:"assistant",content:[{type:"reasoning",text:source}]}]}}},
-    keymap:{layer:f=>commands=f().commands},
+    keymap:{layer:f=>{ assert.equal(f().mode, "global"); commands=f().commands }},
     ui:{router:{current:()=>({type:"session",sessionID:active})},toast:{show(){}},
       slot:claim=>{slot=claim;return ()=>stopped=true},
       dialog:{confirm:async()=>approved,select:async opts=>opts.options[0].value,alert:async()=>{}}},
@@ -126,4 +130,35 @@ test("v2 choose, decline, confirm once, isolate cache, cancel, unmount", async (
   assert.ok(!JSON.stringify(slot.render({sessionID:"y"})).includes("session y"))
   dispose()
   assert.ok(stopped)
+})
+
+test("v2 confirmation binds to the visible turn and selected model", async () => {
+  const plugin = moduleFor("tui-v2.tsx").default
+  let commands, source = "first", enabled = true, prompt, calls = 0, confirm
+  const dispose = plugin.setup({
+    options:{}, storage:{store:()=>[{value:"local/test"},async()=>{}]},
+    data:{location:{model:{list:()=>[{providerID:"local",id:"test",enabled,name:"demo"}]}},
+      session:{message:{list:()=>[{type:"assistant",content:[{type:"reasoning",text:source}]}]}}},
+    keymap:{layer:f=>{commands=f().commands}},
+    ui:{router:{current:()=>({type:"session",sessionID:"s"})},toast:{show(){}},slot:()=>()=>{},
+      dialog:{confirm:async()=>{confirm(); return true},alert:async()=>{}}},
+    client:{experimental:{generate:{text:async req=>{
+      calls++
+      prompt=req.prompt
+      return {text:"ok"}
+    }}}},
+  })
+  const run = () => commands.find(c => c.slash.name === "retc").run()
+  confirm = () => {source = "a different turn"}
+  await run()
+  assert.equal(calls,0)
+  confirm = () => {enabled = false}
+  await run()
+  assert.equal(calls,0)
+  enabled = true
+  confirm = () => {source += " unapproved extra text"}
+  await run()
+  assert.equal(calls,1)
+  assert.ok(prompt.includes("a different turn") && !prompt.includes("unapproved extra text"))
+  dispose()
 })

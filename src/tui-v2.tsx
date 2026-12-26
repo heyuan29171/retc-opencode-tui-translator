@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui"
 import { createEffect, createSignal } from "solid-js"
-import { compact, latest, renderPrompt } from "./shared"
+import { compact, displayText, latest, renderPrompt } from "./shared"
 
 type Result = { session: string; model: string; body: string }
 
@@ -70,6 +70,13 @@ const plugin: Plugin.Definition = {
           "。内容可能含有项目资料，请确认可交给该模型处理。",
       })
       if (!ok || disposed || turn !== generation || sessionID() !== session || settings.value !== model) return
+      const now = models().find(m => m.value === model)
+      if (!now) { warn("\u6a21\u578b\u5df2\u505c\u7528\uff0c\u8bf7\u91cd\u65b0\u9009\u62e9"); return }
+      // Never send an obsolete turn if the user moved on while the dialog was open.
+      if (!latest(ctx.data.session.message.list(session)).startsWith(source)) {
+        warn("\u5185\u5bb9\u5df2\u66f4\u65b0\uff0c\u8bf7\u91cd\u65b0\u53d1\u8d77\u7ffb\u8bd1")
+        return
+      }
       const controller = new AbortController()
       running = controller
       const timeout = setTimeout(() => controller.abort(), 45000)
@@ -81,7 +88,7 @@ const plugin: Plugin.Definition = {
           { signal: controller.signal },
         )
         if (!current()) return
-        const body = response.text?.trim()
+        const body = displayText(response.text || "").trim()
         if (!body || controller.signal.aborted) throw new Error("No translation")
         previous = { session, model, source, body }
         show({ session, model, body })
@@ -98,7 +105,8 @@ const plugin: Plugin.Definition = {
         if (running === controller) running = undefined
       }
     }
-    ctx.keymap.layer(() => ({ commands: [
+    // Base mode is inactive while the user types a slash command on OpenCode 2.6.
+    ctx.keymap.layer(() => ({ mode: "global", commands: [
       { id: "retc.model", title: "Retc: 选择翻译模型", palette: true, slash: { name: "retc-model" }, run: pick },
       { id: "retc.translate", title: "Retc: 翻译最新一段", palette: true, slash: { name: "retc" }, run: translate },
       { id: "retc.stop", title: "Retc: 取消并清空译文", palette: true, slash: { name: "retc-stop" }, run: clear },

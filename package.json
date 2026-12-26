@@ -1,7 +1,7 @@
 {
   "name": "retc-opencode-tui-translator",
-  "version": "0.2.0",
-  "description": "Manual Simplified Chinese translation for OpenCode TUI with separate 1.19 and 2.3 adapters.",
+  "version": "0.3.0",
+  "description": "Manual Simplified Chinese translation for OpenCode TUI with separate 1.19 and 2.x adapters.",
   "scripts": {
     "test": "node tests/offline.cjs",
     "test:render": "bun --no-install --preload @opentui/solid/preload tests/render.tsx",
@@ -9,7 +9,7 @@
   },
   "devDependencies": {
     "@opencode-ai/plugin": "1.19.0",
-    "@opencode/plugin": "2.3.0",
+    "@opencode/plugin": "2.6.7",
     "@opentui/core": "0.8.4",
     "@opentui/solid": "0.8.4",
     "@types/node": "^22.0.0",
@@ -38,7 +38,8 @@
     "retc"
   ],
   "exports": {
-    "./tui": "./src/tui.tsx",
+    "./tui": "./src/tui-v2.tsx",
+    "./tui-v1": "./src/tui.tsx",
     "./tui-v2": "./src/tui-v2.tsx"
   },
   "files": [
@@ -48,7 +49,7 @@
   ],
   "peerDependencies": {
     "@opencode-ai/plugin": ">=1.19.0 <2",
-    "@opencode/plugin": "~2.3.0"
+    "@opencode/plugin": ">=2.3.0 <3"
   },
   "peerDependenciesMeta": {
     "@opencode/plugin": { "optional": true },

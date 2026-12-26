@@ -4,9 +4,13 @@ export const SYSTEM = [
   "Keep the same paragraph breaks. Keep Chinese passages unchanged.",
 ].join("\n")
 
+export function displayText(text: string) {
+  return text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, " ")
+}
+
 export function compact(text: string, columns = process.stdout.columns || 100) {
   const limit = columns < 80 ? 120 : columns < 120 ? 360 : 800
-  const chars = Array.from(text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, " "))
+  const chars = Array.from(displayText(text))
   return chars.length > limit ? "…\n" + chars.slice(-limit).join("") : chars.join("")
 }
 

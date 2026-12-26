@@ -1,45 +1,59 @@
 # RETC · OpenCode 终端翻译
 
-在 OpenCode 的终端侧栏查看简体中文译文。插件只处理会话界面提供的 `reasoning` 文本。桌面应用请看 [RETC GUI](https://github.com/heyuan29171/retc-opencode-reasoning-translator)。
+RETC 在终端侧栏显示简体中文译文，只处理 OpenCode 提供的 `reasoning` 文本。桌面应用请看 [RETC GUI](https://github.com/heyuan29171/retc-opencode-reasoning-translator)。
 
 ## 选择入口
 
-| 宿主 | 入口 | 调用方式 |
+| 宿主 | 配置 | 入口 |
 | --- | --- | --- |
-| 1.19.0 | `src/tui.tsx` | 侧栏打开后接收当前思考段，按片段流式翻译 |
-| 2.3.0 | `src/tui-v2.tsx` | 从当前会话读取本轮最新一段，由宿主请求译文 |
+| OpenCode 2.6.7 | `cli.json` 的 `plugins` 数组 | 解压目录。包的 `./tui` 指向 `src/tui-v2.tsx` |
+| OpenCode 2.3.0 | 对应版本的终端配置 | 同一个 2.x 入口，已做类型检查 |
+| OpenCode 1.19.0 | `tui.json` 的 `plugin` 数组 | `src/tui.tsx` 文件，另保留 `./tui-v1` 导出 |
 
-两个入口共用插件 ID `retc`，一次只加载一个。旧版配置保留原路径。在 1.19.0 的 `tui.json` 里，将下面的路径换成实际绝对路径，保留已有插件条目。
+## 安装到 OpenCode 2.6.7
+
+1. 从 [Releases](https://github.com/heyuan29171/retc-opencode-tui-translator/releases) 下载 `retc-tui.zip`，将它解压到固定目录。目录中应有 `package.json` 和 `src`。
+2. 编辑 `~/.config/opencode/cli.json`。如已设置 `XDG_CONFIG_HOME`，请改用该目录下的 `opencode/cli.json`。保留已有插件，把下例中的目录换成本机路径。只添加一次。
+3. 重启终端客户端，输入 `/retc` 查看命令建议。在 Windows 2.6.7 的终端提示框中已验证三个命令均可见。
 
 ```json
 {
-  "plugin": ["<absolute-path-to-retc-tui>/src/tui.tsx"]
+  "plugins": ["D:/tools/retc-tui"]
 }
 ```
 
-2.3.0 入口导出含 `id` 和 `setup` 的插件定义，使用 `sidebar.content` 插槽。它与 1.19 的加载接口不同。真实终端加载方式、鼠标点击和侧栏布局仍待实机确认。
+1.19 用户请在原来的 `tui.json` 中指定旧入口文件。
 
-## 操作和数据去向
+```json
+{
+  "plugin": ["D:/tools/retc-tui/src/tui.tsx"]
+}
+```
 
-1. 输入 `/retc-model` 选择获准处理当前项目内容的模型。插件保存模型选择。模型失效时请重新选择。
-2. 输入 `/retc` 翻译。首次使用时若尚未选择模型，选好后再执行一次。默认手动触发，服务商可能按请求收费。
-3. 输入 `/retc-stop` 取消进行中的请求。已经发出的文本可能已到达服务商。
+两个入口的插件 ID 都是 `retc`，请勿同时启用。可查阅[官方终端配置说明](https://opencode.ai/docs/cli/config/)。
 
-1.19 版执行翻译命令后，会把当前思考段及该段后续增量发往所选模型的兼容接口。每个分片可附带同段前文，最多 240 个字符。请求使用提供方的环境变量或本机 OpenCode 凭据，支持 HTTPS 和本机回环 HTTP。只有插件选项显式设置 `auto: true` 时才会自动翻译。
+## 操作与数据去向
 
-2.3 版发送前会显示模型和字符数，确认后才调用宿主。侧栏显示译文末尾。再次翻译相同内容会打开最近一条缓存的完整译文。切换会话、换模型或执行停止命令时清空内存缓存。窄终端会用弹窗显示译文。
+1. 输入 `/retc-model`，选择获准处理项目内容的模型。插件会保存选择。
+2. 打开会话后输入 `/retc`。首次使用若先弹出模型选择框，选好后再次输入命令。
+3. 输入 `/retc-stop` 取消请求。已发给模型的文本无法撤回。服务商可能按请求收费。
+
+2.x 会先显示模型和字符数。确认后，插件只发送确认时选定的思考段。若确认期间换了会话、换了段落或停用了模型，插件会放弃本次请求。侧栏展示译文末尾，再次翻译相同内容时会从内存打开完整译文。换会话、换模型或执行停止命令会清空这份缓存。
+
+1.19 的手动命令会发送当前思考段及此段后续增量，每个分片可附带最多 240 个字符的同段前文。插件只在显式设置 `auto: true` 后自动翻译。请求使用提供方的环境变量或本机 OpenCode 凭据，支持 HTTPS 和本机回环 HTTP。
 
 ## 本地检查
 
-使用 Node.js 22，在仓库目录运行以下命令。
+在仓库目录运行以下命令。推荐 Node.js 26.4 或更高版本，渲染测试还需要 Bun 1.3.14 或更高版本。
 
 ```sh
-npm install --ignore-scripts --legacy-peer-deps
+npm ci --ignore-scripts --legacy-peer-deps
 npm test
 npm run typecheck
+npm run test:render
 ```
 
-测试使用模拟会话和模拟接口，覆盖 64、100、160 列预览，跨字节分片、无换行尾帧、错误处理、手动触发、取消、会话隔离和复用译文。另装 Bun 1.3.14 后，执行 `npm run test:render`。OpenTUI 0.8.4 的测试渲染器会在三种宽度下点击标题、调用模拟模型选择框并检查译文。真实模型响应和 OpenCode 终端交互仍待验证。
+离线测试覆盖手动确认、超时与取消、模型切换、会话隔离、缓存复用、分片和尾帧。OpenTUI 渲染器在 64、100、160 列检查标题、模型选择和译文。Windows 2.6.7 实机测试从解压目录加载插件，并通过命令打开了模型选择框。翻译调用使用模拟数据，未使用真实密钥或付费模型。
 
 ## License
 
