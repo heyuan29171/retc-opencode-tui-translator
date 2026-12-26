@@ -1,32 +1,15 @@
-# retc TUI 副产物（未验证）
+# RETC · OpenCode 终端翻译
 
-> **这是 [retc 主项目](https://github.com/heyuan29171/retc-opencode-reasoning-translator) 拆出来的 TUI 部分，属于副产物（byproduct），没有经过完整验证，不建议作为主方案使用。**
->
-> - 主项目地址：https://github.com/heyuan29171/retc-opencode-reasoning-translator
-> - 主项目方向是 **OpenCode Desktop GUI**；这个仓库只是把早期做过的终端版单独留档。
+在 OpenCode 的终端侧栏查看简体中文译文。插件只处理会话界面提供的 `reasoning` 文本。桌面应用请看 [RETC GUI](https://github.com/heyuan29171/retc-opencode-reasoning-translator)。
 
-## 验证到什么程度
+## 选择入口
 
-- 在 OpenCode **1.19.0** 下，插件能被加载，`setup` 执行、右侧栏 slot 注册成功（用隐藏 TUI 实例确认，stderr 无报错）
-- 翻译链路（provider → SSE → 中文）单独跑通过
-- **没有验证的部分**：右侧栏在真实 TUI 里的实际渲染效果、点击模型选择弹窗的交互、不同终端宽度下的表现，都没有截图确认
+| 宿主 | 入口 | 调用方式 |
+| --- | --- | --- |
+| 1.19.0 | `src/tui.tsx` | 侧栏打开后接收当前思考段，按片段流式翻译 |
+| 2.3.0 | `src/tui-v2.tsx` | 从当前会话读取本轮最新一段，由宿主请求译文 |
 
-所以：能装、大概率能用，但“侧栏长什么样”我没亲眼看过。
-
-## 适配的是什么界面
-
-- **OpenCode 终端 TUI**：在 PowerShell / Windows Terminal 里敲 `opencode` 打开的那个字符界面
-- 用的是 OpenCode **1.19.x 的 v1 TUI 插件 API**：`tui.json` 里的 `plugin`、`@opencode-ai/plugin/tui`、`sidebar_content` slot
-- **不适用于 OpenCode Desktop（Electron 窗口版）**；Desktop 需要 v2.2.0+ 的 `./gui-experimental` 插件
-
-## 安装
-
-```powershell
-git clone https://github.com/heyuan29171/retc-opencode-tui-translator.git
-cd retc-opencode-tui-translator
-```
-
-在 `~/.config/opencode/tui.json`：
+两个入口共用插件 ID `retc`，一次只加载一个。旧版配置保留原路径。在 1.19.0 的 `tui.json` 里，将下面的路径换成实际绝对路径，保留已有插件条目。
 
 ```json
 {
@@ -34,19 +17,29 @@ cd retc-opencode-tui-translator
 }
 ```
 
-重启终端里的 `opencode`，会话右侧栏会出现「思考译文」，点击标题可弹出模型选择框（所有已配置模型，按 provider 分组），也可用 `/retc-model`。
+2.3.0 入口导出含 `id` 和 `setup` 的插件定义，使用 `sidebar.content` 插槽。它与 1.19 的加载接口不同。真实终端加载方式、鼠标点击和侧栏布局仍待实机确认。
 
-翻译默认跟随当前会话模型，选择结果存在 TUI KV 的 `retc.model`。
+## 操作和数据去向
 
-## 注意
+1. 输入 `/retc-model` 选择获准处理当前项目内容的模型。插件保存模型选择。模型失效时请重新选择。
+2. 输入 `/retc` 翻译。首次使用时若尚未选择模型，选好后再执行一次。默认手动触发，服务商可能按请求收费。
+3. 输入 `/retc-stop` 取消进行中的请求。已经发出的文本可能已到达服务商。
 
-- 只翻译 `type: "reasoning"` 的 part，不改会话内容
-- 翻译走你已配置的 OpenAI 兼容 provider（opencode-go / opencode / deepseek / zhipuai / ollama 等）
-- 后台子 agent 的思考不会翻译（只处理当前打开的会话）
+1.19 版执行翻译命令后，会把当前思考段及该段后续增量发往所选模型的兼容接口。每个分片可附带同段前文，最多 240 个字符。请求使用提供方的环境变量或本机 OpenCode 凭据，支持 HTTPS 和本机回环 HTTP。只有插件选项显式设置 `auto: true` 时才会自动翻译。
 
-## 排错
+2.3 版发送前会显示模型和字符数，确认后才调用宿主。侧栏显示译文末尾。再次翻译相同内容会打开最近一条缓存的完整译文。切换会话、换模型或执行停止命令时清空内存缓存。窄终端会用弹窗显示译文。
 
-设置 `RETC_DEBUG=1` 后重启，日志写到 `%TEMP%\retc.log`。
+## 本地检查
+
+使用 Node.js 22，在仓库目录运行以下命令。
+
+```sh
+npm install --ignore-scripts --legacy-peer-deps
+npm test
+npm run typecheck
+```
+
+测试使用模拟会话和模拟接口，覆盖 64、100、160 列预览，跨字节分片、无换行尾帧、错误处理、手动触发、取消、会话隔离和复用译文。另装 Bun 1.3.14 后，执行 `npm run test:render`。OpenTUI 0.8.4 的测试渲染器会在三种宽度下点击标题、调用模拟模型选择框并检查译文。真实模型响应和 OpenCode 终端交互仍待验证。
 
 ## License
 

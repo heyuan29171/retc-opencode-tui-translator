@@ -1,7 +1,21 @@
 {
   "name": "retc-opencode-tui-translator",
-  "version": "0.1.0",
-  "description": "Byproduct of retc: OpenCode terminal TUI plugin that streams a Simplified Chinese translation of the model's English reasoning in the sidebar. Not fully verified. Main project: https://github.com/heyuan29171/retc-opencode-reasoning-translator",
+  "version": "0.2.0",
+  "description": "Manual Simplified Chinese translation for OpenCode TUI with separate 1.19 and 2.3 adapters.",
+  "scripts": {
+    "test": "node tests/offline.cjs",
+    "test:render": "bun --no-install --preload @opentui/solid/preload tests/render.tsx",
+    "typecheck": "tsc --noEmit --skipLibCheck --target es2022 --module esnext --moduleResolution bundler --jsx preserve --strict --types node src/tui-v2.tsx src/tui.tsx"
+  },
+  "devDependencies": {
+    "@opencode-ai/plugin": "1.19.0",
+    "@opencode/plugin": "2.3.0",
+    "@opentui/core": "0.8.4",
+    "@opentui/solid": "0.8.4",
+    "@types/node": "^22.0.0",
+    "solid-js": "1.9.17",
+    "typescript": "5.9.3"
+  },
   "type": "module",
   "license": "MIT",
   "author": "heyuan29171",
@@ -24,7 +38,8 @@
     "retc"
   ],
   "exports": {
-    "./tui": "./src/tui.tsx"
+    "./tui": "./src/tui.tsx",
+    "./tui-v2": "./src/tui-v2.tsx"
   },
   "files": [
     "src",
@@ -32,9 +47,11 @@
     "LICENSE"
   ],
   "peerDependencies": {
-    "@opencode-ai/plugin": ">=1.19.0"
+    "@opencode-ai/plugin": ">=1.19.0 <2",
+    "@opencode/plugin": "~2.3.0"
   },
   "peerDependenciesMeta": {
+    "@opencode/plugin": { "optional": true },
     "@opencode-ai/plugin": {
       "optional": true
     }

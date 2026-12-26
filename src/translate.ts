@@ -1,3 +1,4 @@
+import { SYSTEM } from "./shared"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -36,15 +37,6 @@ export const KV_KEY = "retc.model"
 
 const AUTH = path.join(os.homedir(), ".local", "share", "opencode", "auth.json")
 
-const SYSTEM = [
-  "You translate an AI coding assistant's private reasoning into Simplified Chinese.",
-  "Rules:",
-  "1. Output only the Chinese translation, with no preamble, quotes, or notes.",
-  "2. Keep code, file paths, commands, identifiers, URLs, numbers and Markdown syntax unchanged.",
-  "3. Keep the original paragraph breaks roughly.",
-  "4. If the input is already Chinese, return it unchanged.",
-].join("\n")
-
 const OPENAI_COMPATIBLE = [
   "openai",
   "deepseek",
@@ -63,7 +55,11 @@ const OPENAI_COMPATIBLE = [
 
 export function supported(ref: ModelRef) {
   const npm = (ref.apiNpm || "").toLowerCase()
-  if (!(ref.apiUrl || "").trim()) return false
+  try {
+    const url = new URL(ref.apiUrl)
+    if (url.username || url.password || url.hash || url.search) return false
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) return false
+  } catch { return false }
   if (!npm) return true
   if (npm.includes("anthropic") || npm.includes("google") || npm.includes("bedrock") || npm.includes("vertex")) return false
   return OPENAI_COMPATIBLE.some((item) => npm.includes(item))
@@ -134,11 +130,11 @@ export async function translate(
     method: "POST",
     headers: headers(ref, token),
     body: JSON.stringify(payload(ref, text, context, true)),
-    signal,
+    redirect: "error",
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(45000)]) : AbortSignal.timeout(45000),
   })
   if (!res.ok) {
-    const detail = await res.text().catch(() => "")
-    throw new Error(`HTTP ${res.status}${detail ? " " + detail.slice(0, 120) : ""}`)
+    throw new Error(`HTTP ${res.status}`)
   }
   const type = res.headers.get("content-type") || ""
   if (!res.body || !type.includes("event-stream")) {
@@ -154,28 +150,32 @@ export async function translate(
   let out = ""
   while (true) {
     const { value, done } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
+    buffer += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true })
     let index = buffer.indexOf("\n")
     while (index >= 0) {
       const line = buffer.slice(0, index).trim()
       buffer = buffer.slice(index + 1)
       if (line.startsWith("data:")) {
         const raw = line.slice(5).trim()
-        if (raw && raw !== "[DONE]") {
-          try {
-            const json = JSON.parse(raw)
-            const choice = json && json.choices && json.choices[0]
-            const delta = choice && choice.delta ? choice.delta.content : undefined
-            if (typeof delta === "string" && delta) {
-              out += delta
-              onDelta(out)
-            }
-          } catch {}
+        if (raw === "[DONE]") {
+          await reader.cancel().catch(() => {})
+          if (!out.trim()) throw new Error("模型返回空内容")
+          return out.trim()
+        }
+        if (raw) {
+          let json
+          try { json = JSON.parse(raw) } catch { throw new Error("译文流格式错误") }
+          if (json.error) throw new Error("翻译服务返回错误")
+          const delta = json.choices?.[0]?.delta?.content
+          if (typeof delta === "string" && delta) {
+            out += delta
+            onDelta(out)
+          }
         }
       }
       index = buffer.indexOf("\n")
     }
+    if (done) break
   }
   if (!out.trim()) throw new Error("模型返回空内容")
   return out.trim()

@@ -2,10 +2,10 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { createSignal } from "solid-js"
+import { createSignal, onCleanup } from "solid-js"
+import { compact } from "./shared"
 import type { TuiPlugin, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import {
-  DEFAULT_MODEL,
   KV_KEY,
   supported,
   translate,
@@ -41,6 +41,8 @@ type Session = {
   timer?: ReturnType<typeof setTimeout>
   lastEventAt: number
   active: boolean
+  approved: boolean
+  controller: AbortController
   get: () => View
   set: (value: View) => void
 }
@@ -50,7 +52,6 @@ const TICK_MS = 700
 const FINAL_MS = 2400
 const MIN_CHUNK = 100
 const MAX_CHUNK = 1200
-const MAX_TAIL = 1600
 const DEBUG = path.join(os.tmpdir(), "retc.log")
 
 function debug(text: string) {
@@ -77,9 +78,18 @@ function soft(text: string, max: number) {
   return index > max / 2 ? index + 1 : max
 }
 
-function tail(text: string) {
-  if (text.length <= MAX_TAIL) return text
-  return "…\n" + text.slice(-MAX_TAIL)
+function cancel(session: Session) {
+  if (session.timer) clearTimeout(session.timer)
+  session.timer = undefined
+  session.controller.abort()
+  session.controller = new AbortController()
+  session.inflight = 0
+  session.approved = false
+  session.jobs = []
+  session.preview = ""
+  session.health = "idle"
+  session.note = ""
+  if (session.part) session.part.enqueued = session.part.committed
 }
 
 const tui: TuiPlugin = async (api, options) => {
@@ -87,8 +97,8 @@ const tui: TuiPlugin = async (api, options) => {
   debug("setup")
 
   const sessions = new Map<string, Session>()
-  const stored = api.kv.get(KV_KEY, DEFAULT_MODEL) as unknown
-  const [model, setModel] = createSignal(typeof stored === "string" && stored ? stored : DEFAULT_MODEL)
+  const stored = api.kv.get(KV_KEY, "") as unknown
+  const [model, setModel] = createSignal(typeof stored === "string" && stored ? stored : "")
 
   const catalog = (): ModelChoice[] => {
     const out: ModelChoice[] = []
@@ -123,15 +133,12 @@ const tui: TuiPlugin = async (api, options) => {
   const current = (): ModelChoice | undefined => {
     const all = catalog()
     const hit = all.find((item) => item.value === model())
-    if (hit) return hit
-    const fallback = all.find((item) => item.value === DEFAULT_MODEL)
-    if (fallback) return fallback
-    return all.find((item) => item.supported)
+    return hit?.supported ? hit : undefined
   }
 
   const modelName = () => {
     const hit = current()
-    return hit ? hit.label : model()
+    return hit ? hit.value : "选择模型"
   }
 
   const publish = (session: Session) => {
@@ -151,6 +158,8 @@ const tui: TuiPlugin = async (api, options) => {
       inflight: 0,
       lastEventAt: 0,
       active: false,
+      approved: false,
+      controller: new AbortController(),
       get,
       set,
     }
@@ -176,7 +185,7 @@ const tui: TuiPlugin = async (api, options) => {
         session.preview = ""
         session.health = "error"
         session.note = head.error.slice(0, 90)
-        debug("translate error: " + session.note)
+        debug("translate error")
         publish(session)
         return false
       }
@@ -202,18 +211,20 @@ const tui: TuiPlugin = async (api, options) => {
       finish(session)
       return
     }
+    const signal = session.controller.signal
     translate(ref, job.text, job.context, (partial) => {
       if (session.jobs[0] !== job) return
       session.preview = partial
       publish(session)
-    })
+    }, signal)
       .then((result) => {
         job.result = result
       })
       .catch((error) => {
-        job.error = String(error instanceof Error ? error.message : error)
+        job.error = error?.name === "TimeoutError" ? "请求超时" : "请检查模型配置或额度"
       })
       .finally(() => {
+        if (signal.aborted) return
         session.inflight -= 1
         finish(session)
       })
@@ -221,12 +232,12 @@ const tui: TuiPlugin = async (api, options) => {
 
   const pump = (session: Session) => {
     const part = session.part
-    if (!part) return
+    if (!part || !session.active || !session.approved) return
     if (session.health === "error") return
     const final = part.complete || Date.now() - session.lastEventAt >= FINAL_MS
     while (session.inflight < CONCURRENCY) {
       const rest = part.text.slice(part.enqueued)
-      if (!rest.trim()) break
+      if (!rest.trim()) { if (part.complete) part.enqueued = part.text.length; break }
       const size = final ? soft(rest, MAX_CHUNK) : boundary(rest)
       if (size <= 0) break
       const job: Job = {
@@ -254,8 +265,8 @@ const tui: TuiPlugin = async (api, options) => {
   const schedule = (session: Session) => {
     if (session.timer) return
     const part = session.part
-    if (!part) return
-    if (part.enqueued >= part.text.length && session.inflight === 0) return
+    if (!part || !session.active || !session.approved) return
+    if (!part.text.slice(part.enqueued).trim() && session.inflight === 0) return
     session.timer = setTimeout(() => {
       session.timer = undefined
       pump(session)
@@ -268,9 +279,12 @@ const tui: TuiPlugin = async (api, options) => {
     if (!part || part.type !== "reasoning" || typeof part.text !== "string" || !part.text) return
     const sid = typeof part.sessionID === "string" ? part.sessionID : props.sessionID
     if (typeof sid !== "string") return
-    const session = ensure(sid)
-    if (!session.part || session.part.id !== part.id) {
-      if (session.zh.trim()) session.zh = session.zh.trimEnd() + "\n\n"
+    const session = sessions.get(sid)
+    if (!session?.active) return
+    if (!session.part || session.part.id !== part.id || !part.text.startsWith(session.part.text)) {
+      cancel(session)
+      session.approved = options?.auto === true && !!current()
+      session.zh = ""
       session.part = { id: part.id, text: part.text, committed: 0, enqueued: 0, complete: false }
       session.jobs = []
       session.preview = ""
@@ -281,13 +295,8 @@ const tui: TuiPlugin = async (api, options) => {
     }
     session.part.complete = Boolean(part.time && part.time.end)
     session.lastEventAt = Date.now()
-    if (session.health === "error") {
-      session.health = "idle"
-      session.note = ""
-      session.part.enqueued = session.part.committed
-    }
     publish(session)
-    if (session.active) pump(session)
+    if (session.approved) pump(session)
   }
 
 
@@ -317,17 +326,17 @@ const tui: TuiPlugin = async (api, options) => {
         onSelect={(option: { value: unknown }) => {
           api.ui.dialog.clear()
           const value = String(option.value)
+          if (!all.some(item => item.value === value && item.supported)) return
           setModel(value)
           api.kv.set(KV_KEY, value)
           for (const session of sessions.values()) {
-            session.health = "idle"
-            session.note = ""
-            if (session.part) session.part.enqueued = session.part.committed
-            session.jobs = []
+            cancel(session)
+            session.zh = ""
+            if (session.part) session.part.enqueued = session.part.committed = 0
             publish(session)
           }
           api.ui.toast({ message: "翻译模型已切换", variant: "success", duration: 2000 })
-          debug("model -> " + value)
+          debug("model selected")
         }}
       />
     ))
@@ -335,6 +344,28 @@ const tui: TuiPlugin = async (api, options) => {
 
   api.keymap.registerLayer({
     commands: [
+      {
+        name: "retc.translate", title: "Retc: 翻译当前思考段", category: "Retc",
+        namespace: "palette", slashName: "retc",
+        run() {
+          const visible = [...sessions.values()].filter(s => s.active)
+          if (!current()) { openPicker(); return }
+          if (visible.length !== 1 || !visible[0].part) {
+            api.ui.toast({ message: "请打开当前会话侧栏并等待思考文本", variant: "warning", duration: 3000 })
+            return
+          }
+          const session = visible[0]
+          session.approved = true
+          session.health = "idle"
+          session.note = ""
+          pump(session)
+        },
+      },
+      {
+        name: "retc.stop", title: "Retc: 取消当前翻译", category: "Retc",
+        namespace: "palette", slashName: "retc-stop",
+        run() { for (const session of sessions.values()) { cancel(session); publish(session) } },
+      },
       {
         name: "retc.model",
         title: "Retc: 选择思考翻译模型",
@@ -351,6 +382,7 @@ const tui: TuiPlugin = async (api, options) => {
   const block = (ctx: any, value: { session_id: string }) => {
     const session = ensure(value.session_id)
     session.active = true
+    onCleanup(() => { cancel(session); session.active = false; sessions.delete(value.session_id) })
     if (session.part && session.part.enqueued < session.part.text.length && session.health !== "error") pump(session)
     const theme = ctx.theme.current
     const badge = () => {
@@ -362,10 +394,10 @@ const tui: TuiPlugin = async (api, options) => {
     const body = () => {
       const view = session.get()
       const text = view.zh + (view.preview ? (view.zh.trim() ? "\n" : "") + view.preview : "")
-      if (text) return tail(text)
+      if (text) return compact(text)
       if (view.health === "error") return "译文不可用，英文思考仍可在对话里查看。"
       if (view.health === "translating") return "翻译中…"
-      return "等待思考…"
+      return "等待思考 · /retc 翻译本段"
     }
 
     return (
@@ -406,12 +438,11 @@ const tui: TuiPlugin = async (api, options) => {
 
   api.lifecycle.onDispose(() => {
     for (const session of sessions.values()) {
-      if (session.timer) clearTimeout(session.timer)
-      session.timer = undefined
+      cancel(session)
     }
   })
 
-  api.ui.toast({ message: "思考译文已启用（右侧栏，点击标题可换模型）", variant: "info", duration: 2600 })
+  api.ui.toast({ message: "点击标题选择翻译模型，/retc 发送当前思考段", variant: "info", duration: 2600 })
 }
 
 const plugin: TuiPluginModule & { id: string } = {
